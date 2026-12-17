@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vol-surface-forecaster"
+version = "0.1.0"
+description = "Arbitrage-checked SVI volatility surface and realized volatility forecaster"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=2.0",
+    "scipy>=1.14",
+    "pandas>=2.2",
+    "pyarrow>=17",
+    "yfinance>=1.0",
+    "curl_cffi>=0.7",
+    "certifi",
+    "matplotlib>=3.9",
+    "scikit-learn>=1.5",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+notebook = ["ipykernel", "nbconvert", "nbformat"]
+
+[tool.setuptools]
+packages = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra"
