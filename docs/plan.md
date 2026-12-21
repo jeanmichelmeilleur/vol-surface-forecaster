@@ -46,10 +46,7 @@ evaluation rules are frozen in `docs/*_spec.json` before results are computed.
   17 Dec 2026 (cached), VIX since 2005, VIX3M since 2006, VIX9D since 2011 (Yahoo Finance; not cached yet).
 - Library available: `arch` 9.0 installs on Python 3.15 (GARCH estimation), if chosen over a hand-written
   maximum likelihood.
-- Tests: 3 of 5 test files pass. **Blocker (20 Dec 2026):** Windows Application Control now blocks a
-  scikit-learn DLL (`_datasets_pair`) in every project environment, so `test_vol_forecast.py` and
-  `test_plots.py` cannot import. The file was not changed (installed 17 Dec); this is a Windows security
-  policy (likely Smart App Control), not a code problem. To resolve on the owner's machine first.
+- Tests: all 110 pass (a Windows Smart App Control block on a scikit-learn file was resolved on 20 Dec 2026).
 
 ## Decisions waiting for the owner (in order)
 1. Version 1 log: confirm or correct the reasons for each existing choice (Step 1).
