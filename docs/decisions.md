@@ -69,3 +69,24 @@ The fixed-settings model's forecasts were checked identical to the earlier run a
 - Descriptive only (not part of the frozen check): QLIKE on the 5% highest realized-variance days is 2.41 fixed vs 2.55 tuned at 1 day, 2.76 vs 2.69 at 5 days; Ridge (1.54, 1.87) and HAR-RV are far better in spikes than either. Tuning leaves no spike accuracy on the table.
 - Conclusion: the fixed settings stay; the "nonlinearity does not help" result is robust to tuning.
 - Holm p-values here cover 10 model pairs instead of 6, so they are slightly larger than in the 4-model table.
+
+### Phase B result: GARCH family in the walk-forward (run 21 Dec 2026, decisions 18-23a)
+
+Checks: GARCH and GJR forecasts identical across all runs (so the iteration limit changed no converged fit); all forecasts finite (EGARCH 3-114% volatility); refits obtained by default fit in 1,075 of 1,075 (GARCH, GJR) and 1,074 of 1,075 (EGARCH, one restart). Same 4,501 test days x 5 ETFs as the other models.
+
+| Model | QLIKE 1-day | RMSE 1-day | QLIKE 5-day | RMSE 5-day | QLIKE, top-5% days, 1-day / 5-day |
+|---|---|---|---|---|---|
+| EWMA | 0.450 | 10.7 | 0.313 | 9.1 | 2.61 / 2.56 |
+| HAR-RV | 0.380 | 9.8 | 0.266 | 8.3 | 1.86 / 2.11 |
+| Ridge (pooled) | **0.350** | 13.0 | **0.245** | 8.8 | 1.54 / **1.87** |
+| Gradient boosting | 0.398 | 10.4 | 0.303 | 9.1 | 2.41 / 2.76 |
+| GARCH(1,1) | 0.391 | 9.9 | 0.279 | 8.3 | 1.73 / 2.17 |
+| GJR-GARCH | 0.367 | **9.6** | 0.262 | **7.9** | **1.51** / 1.91 |
+| EGARCH | 0.387 | 9.7 | 0.283 | 8.4 | 1.76 / 2.07 |
+
+Uncapped (primary). Holm adjustment now over 21 model pairs.
+
+- GJR-GARCH is the best return-based model: lowest RMSE at both horizons, best 1-day QLIKE on spike days, and statistically indistinguishable from HAR-RV (p 1.00 at both horizons) even though it sees only daily closes.
+- Ridge still has the lowest QLIKE; it beats GJR at 1 day (Holm p 0.049), not at 5 days (p 0.29).
+- GJR beats EGARCH at 1 day (Holm p 0.013). GJR vs GARCH: p 0.04 raw at 1 day, not significant after Holm.
+- Diagnostics (descriptive, decision 18): ARCH-LM and Ljung-Box reject no-ARCH for all five ETFs (p < 0.001); the Engle-Ng test rejects a symmetric GARCH for all five (p < 0.001), the leverage effect GJR captures; |r| autocorrelation is 0.2-0.3 at one month and 0.05-0.1 at six months (XLF 0.19), with GARCH persistence 0.975-0.985: long memory that a single GARCH decay rate cannot match, which motivates HAR.
