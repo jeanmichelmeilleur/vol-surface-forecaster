@@ -28,3 +28,17 @@ results had been seen, so they are in-sample.
 | # | Decision | Choice | Reason |
 |---|---|---|---|
 | 15 | Gradient boosting | Keep it with its ex-ante settings (option c); run one sensitivity check with a time-ordered validation block, reported beside the main result, never replacing it | Tuning after seeing a model lose would be test-set leakage. The check only answers whether conservative settings left major accuracy (for example in volatility spikes) on the table. |
+
+### Decision 13 in practice: uncapped (primary) against capped (robustness)
+
+Walk-forward rerun on 21 Dec 2026, five ETFs, 4,501 test days:
+
+| Model | QLIKE 1-day, uncapped / capped | RMSE 1-day (vol pts), uncapped / capped | QLIKE 5-day, uncapped / capped | RMSE 5-day, uncapped / capped |
+|---|---|---|---|---|
+| EWMA | 0.450 / 0.450 | 10.7 / 10.7 | 0.313 / 0.313 | 9.1 / 9.1 |
+| HAR-RV | 0.380 / 0.381 | 9.8 / 9.8 | 0.266 / 0.267 | 8.3 / 8.4 |
+| Ridge (pooled) | **0.350** / 0.350 | **13.0** / 9.5 | **0.245** / 0.248 | 8.8 / 8.1 |
+| Gradient boosting | 0.398 / 0.398 | 10.4 / 10.4 | 0.303 / 0.303 | 9.1 / 9.1 |
+
+- QLIKE rankings and the Diebold-Mariano conclusions do not depend on the cap: Ridge beats EWMA at both horizons (Holm p 0.008 and below 0.001) and beats HAR-RV at 5 days (p 0.005) but not at 1 day (p 0.17).
+- RMSE does: uncapped, Ridge has the worst 1-day RMSE of all four models (13.0 against EWMA's 10.7), driven by forecasts up to 687% annualized volatility (IWM, 16 March 2020). QLIKE barely punishes over-prediction; RMSE does. The headline "Ridge is best" holds on QLIKE only.
