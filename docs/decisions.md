@@ -94,3 +94,12 @@ Uncapped (primary). Holm adjustment now over 21 model pairs.
 - Ridge still has the lowest QLIKE; it beats GJR at 1 day (Holm p 0.049), not at 5 days (p 0.29).
 - GJR beats EGARCH at 1 day (Holm p 0.013). GJR vs GARCH: p 0.04 raw at 1 day, not significant after Holm.
 - Diagnostics (descriptive, decision 18): ARCH-LM and Ljung-Box reject no-ARCH for all five ETFs (p < 0.001); the Engle-Ng test rejects a symmetric GARCH for all five (p < 0.001), the leverage effect GJR captures; |r| autocorrelation is 0.2-0.3 at one month and 0.05-0.1 at six months (XLF 0.19), with GARCH persistence 0.975-0.985: long memory that a single GARCH decay rate cannot match, which motivates HAR.
+
+### Decision 24 result: SVI model-free 30-day variance vs VIX (17 Dec 2026)
+
+- Model-free 30-day volatility from the SPY SVI surface: **19.78%** (variance-swap strike -2E[ln(S_T/F)]/T per slice, density and Carr-Madan forms equal to 4 decimals, interpolated in total variance between the 29- and 36-day expiries). 30-day ATM volatility from the same surface: 17.13%; the 2.6-point difference is the skew's contribution.
+- VIX close: **20.38%**; gap 0.6 points. The VIX traded 20.05-22.76 that day and the snapshot was taken at 13:31 New York, so the gap is inside the VIX's own intraday range and cannot be separated from the SPY-vs-SPX difference (decision 7) with one day.
+- Wings: on quoted strikes only the 30-day volatility is 18.47%; SVI's extrapolated wings beyond the quotes carry 12.9% of the variance. The VIX's own strike truncation has the same issue.
+- Every slice's density has mass 1 and E[S_T/F] = 1 to 4 decimals (martingale check).
+
+Proxy check for Step 7 (descriptive): over 2005-2026 the range-based RV proxy averages 1.025 times squared SPY close-to-close returns (21-day sums: median ratio 1.05, correlation 0.985), so forecasts of the proxy are forecasts of variance-swap variance up to a 2-5% level difference.
