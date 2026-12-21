@@ -44,3 +44,19 @@ Walk-forward rerun on 21 Dec 2026, five ETFs, 4,501 test days:
 
 - QLIKE rankings and the Diebold-Mariano conclusions do not depend on the cap: Ridge beats EWMA at both horizons (Holm p 0.008 and below 0.001) and beats HAR-RV at 5 days (p 0.005) but not at 1 day (p 0.17).
 - RMSE does: uncapped, Ridge has the worst 1-day RMSE of all four models (13.0 against EWMA's 10.7), driven by forecasts up to 687% annualized volatility (IWM, 16 March 2020). QLIKE barely punishes over-prediction; RMSE does. The headline "Ridge is best" holds on QLIKE only.
+
+### Decision 17 result: gradient boosting sensitivity check (run 21 Dec 2026, uncapped)
+
+The fixed-settings model's forecasts were checked identical to the earlier run after the refactor.
+
+| | QLIKE 1-day | RMSE 1-day (vol pts) | QLIKE 5-day | RMSE 5-day |
+|---|---|---|---|---|
+| Fixed settings (primary) | **0.398** | 10.4 | 0.303 | 9.1 |
+| Tuned on validation block | 0.405 | 10.3 | **0.300** | 9.0 |
+| Diebold-Mariano, fixed vs tuned (Holm, 10 pairs) | fixed better, p 0.040 | | no difference, p 1.00 | |
+
+- Tuning does not help: slightly worse at 1 day (significant), indistinguishable at 5 days. Against Ridge, the tuned version still loses at both horizons (Holm p 0.021 and 0.003).
+- Chosen settings: the 8-leaf trees were picked in 199 of 215 refits at 1 day and 187 of 215 at 5 days; the most common choice (lr 0.05, 8 leaves, minimum leaf 20) differs from the fixed settings only in minimum leaf size. The fixed settings were not underfitting.
+- Descriptive only (not part of the frozen check): QLIKE on the 5% highest realized-variance days is 2.41 fixed vs 2.55 tuned at 1 day, 2.76 vs 2.69 at 5 days; Ridge (1.54, 1.87) and HAR-RV are far better in spikes than either. Tuning leaves no spike accuracy on the table.
+- Conclusion: the fixed settings stay; the "nonlinearity does not help" result is robust to tuning.
+- Holm p-values here cover 10 model pairs instead of 6, so they are slightly larger than in the 4-model table.
