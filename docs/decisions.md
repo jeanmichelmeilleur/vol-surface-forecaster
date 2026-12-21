@@ -28,6 +28,8 @@ results had been seen, so they are in-sample.
 | # | Decision | Choice | Reason |
 |---|---|---|---|
 | 15 | Gradient boosting | Keep it with its ex-ante settings (option c); run one sensitivity check with a time-ordered validation block, reported beside the main result, never replacing it | Tuning after seeing a model lose would be test-set leakage. The check only answers whether conservative settings left major accuracy (for example in volatility spikes) on the table. |
+| 16 | Forecast cap in version 2 | No new fix: uncapped forecasts are primary, capped forecasts a robustness check; no input clipping | Keeps the baseline honest: any new fix would be chosen after seeing the March 2020 failure. |
+| 17 | Gradient boosting sensitivity grid (frozen 21 Dec 2026, before running) | 8 combinations: learning rate {0.05, 0.1} x leaves {8, 31} x minimum leaf size {100, 20}; other settings as decision 12. Chosen in every refit by QLIKE on the last fifth of the training window, fitted on the part before it with the h-day purge (Ridge's scheme). Reported beside the fixed-settings model on uncapped forecasts, at 1 and 5 days, never replacing it | Well-scoped and conservative; answers only whether the fixed settings left major accuracy on the table. |
 
 ### Decision 13 in practice: uncapped (primary) against capped (robustness)
 
