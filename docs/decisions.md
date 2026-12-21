@@ -145,3 +145,24 @@ Ex-ante VRP on SPY, 24 Feb 2009 to 16 Nov 2026 (4,461 days; starts later than ex
 - Every model gives a positive, significant premium; the level ranges 0.0074-0.0121 depending on the model, so the premium's size is model-dependent but its sign is not.
 - HAR's ex-ante VRP is negative on 24% of days, mostly 2023 (year mean -0.0045), when the VIX sat below forecast realized variance. Its forecasts are of the range-based proxy, which runs 2-5% above squared returns, so they understate the ex-ante premium slightly.
 - Ex-ante and ex-post VRP are nearly uncorrelated (0.10): the realized surprise dominates month to month.
+
+### Phase D result: volatility targeting on SPY (run 21 Dec 2026, decisions 31-35)
+
+899 weekly rebalances, 30 Jan 2009 to 7 Dec 2026, 5-day walk-forward forecasts (uncapped), 2 bp costs, excess returns over the T-bill:
+
+| Strategy | Mean % | Vol % | Sharpe | Alpha %/yr | Alpha t (NW) | Beta | Sharpe diff p | Max DD % | Avg weight | Turnover/yr |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Buy and hold | 13.6 | 16.4 | 0.83 | - | - | 1 | - | -27.4 | 1.00 | 0.06 |
+| **HAR-RV (headline)** | 11.3 | 13.6 | 0.83 | 0.88 | **0.69** | 0.76 | 0.97 | -22.0 | 1.05 | 7.2 |
+| EWMA | 11.5 | 14.5 | 0.80 | 0.57 | 0.40 | 0.80 | 0.72 | -21.6 | 1.08 | 3.1 |
+| Ridge | 11.0 | 13.8 | 0.80 | 0.46 | 0.35 | 0.77 | 0.72 | -22.0 | 1.06 | 6.7 |
+| Gradient boosting | 10.6 | 14.0 | 0.76 | -0.07 | -0.05 | 0.78 | 0.42 | -22.8 | 1.07 | 8.6 |
+| GARCH(1,1) | 11.2 | 14.2 | 0.79 | 0.46 | 0.34 | 0.79 | 0.69 | -19.6 | 1.06 | 6.6 |
+| GJR-GARCH | 11.3 | 14.0 | 0.81 | 0.80 | 0.56 | 0.77 | 0.84 | -18.5 | 1.08 | 7.6 |
+| EGARCH | 11.2 | 13.8 | 0.81 | 0.65 | 0.50 | 0.77 | 0.84 | -17.9 | 1.06 | 7.7 |
+
+- **Primary test fails for every model: no alpha is significant (largest t = 0.69, HAR-RV).** Sharpe ratios equal buy-and-hold's (p 0.97 for HAR). Over 2009-2026 on SPY, volatility targeting did not earn the Moreira-Muir alpha; this is consistent with the out-of-sample critiques of the strategy (Cederburg, O'Doherty, Wang and Yan, 2020).
+- What it did deliver is risk control: volatility 13.6-14.5% against 16.4%, and maximum drawdown cut from 27.4% to 17.9-22.8%, best with the asymmetric GARCH models.
+- Better forecasts did not translate into better returns: Ridge has the lowest QLIKE but a lower alpha than HAR or GJR; the ranking of models by forecast loss does not carry over to economic value.
+- The average weight is about 1.05, not below 1: SPY's volatility was often under 15% after 2009, so the strategy was levered (at the 1.5 cap 14% of the time) in calm markets and cut to 0.2-0.3 in March 2020 (weight 1.30 into the week of 18 Feb 2020, 0.29 by 10 Mar).
+- Sample caveat: the test period starts in 2009 because of the 1,000-day estimation window, so it excludes 2008, where volatility targeting historically helps most. Frozen in advance, so not changed.
