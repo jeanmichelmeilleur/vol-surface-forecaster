@@ -44,6 +44,9 @@ GARCH_SPECS = {
     "EGARCH": {"vol": "EGARCH", "p": 1, "o": 1, "q": 1},
 }
 SIMULATIONS = 1000
+# Decision 23a: arch's default of 100 stopped sensible fits early, and its flag then
+# trusted an absurd one; fits that converge sooner are unaffected.
+MAX_ITERATIONS = 5000
 
 
 # --------------------------------------------------------- hand-written GARCH(1,1)
@@ -151,12 +154,15 @@ def estimate(
     Only the window's own likelihood is used, never test-period losses.
     """
     model = arch_model(r, mean="Constant", dist="normal", **spec)
-    first = model.fit(disp="off", show_warning=False)
+    options = {"maxiter": MAX_ITERATIONS}
+    first = model.fit(disp="off", show_warning=False, options=options)
     if first.convergence_flag == 0:
         return first.params.to_numpy(), "default"
     best = None
     for start in starting_values(r, spec):
-        fit = model.fit(starting_values=start, disp="off", show_warning=False)
+        fit = model.fit(
+            starting_values=start, disp="off", show_warning=False, options=options
+        )
         if fit.convergence_flag == 0 and (best is None or fit.loglikelihood > best.loglikelihood):
             best = fit
     if best is not None:
