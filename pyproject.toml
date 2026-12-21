@@ -17,6 +17,8 @@ dependencies = [
     "certifi",
     "matplotlib>=3.9",
     "scikit-learn>=1.5",
+    "arch>=7.0",
+    "statsmodels>=0.14",
 ]
 
 [project.optional-dependencies]
