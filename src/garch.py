@@ -19,8 +19,10 @@ origin t is the mean of the 1- to h-step-ahead variance forecasts, the same unit
 the target (the mean of RV over t+1, ..., t+h). Close-to-close variance and the RV
 proxy (overnight plus Garman-Klass) estimate the same daily variance.
 
-EGARCH has no closed-form multi-step forecast, so for h > 1 it is simulated with a
-fixed seed.
+EGARCH has no closed-form multi-step forecast, so for h > 1 it is simulated with
+the same fixed draws at every origin. Its forecasts use our own recursion, because
+arch 9.0.0 forecasts EGARCH wrongly when alpha < 0. If an optimizer fails, decision
+23 applies: restart from fixed starting values, else reuse the previous parameters.
 """
 
 from __future__ import annotations
@@ -122,57 +124,195 @@ def common_draws(size: int | tuple[int, ...]) -> NDArray[np.float64]:
     return np.random.default_rng(0).standard_normal(size)
 
 
+def starting_values(r: pd.Series, spec: dict) -> list[NDArray[np.float64]]:
+    """Fixed restart points for decision 23, used only if the default fit fails.
+
+    Ordered as arch's parameters: mu, omega, then alpha, gamma (if any), beta.
+    """
+    mean, var = float(r.mean()), float(r.var())
+    if spec["vol"] == "EGARCH":
+        grid = [(0.10, -0.10, 0.95), (0.15, -0.05, 0.90), (0.05, -0.15, 0.98)]
+        return [np.array([mean, np.log(var) * (1 - b), a, g, b]) for a, g, b in grid]
+    if spec["o"]:
+        grid = [(0.03, 0.08, 0.90), (0.05, 0.15, 0.80), (0.01, 0.05, 0.93)]
+        return [np.array([mean, var * (1 - a - g / 2 - b), a, g, b]) for a, g, b in grid]
+    grid = [(0.05, 0.90), (0.10, 0.85), (0.03, 0.95)]
+    return [np.array([mean, var * (1 - a - b), a, b]) for a, b in grid]
+
+
+def estimate(
+    r: pd.Series, spec: dict, previous: NDArray[np.float64] | None = None
+) -> tuple[NDArray[np.float64], str]:
+    """Quasi-maximum likelihood estimates on one training window (decision 23).
+
+    Returns the parameters and how they were obtained: "default" (converged first
+    time), "restart" (best converged fit from `starting_values`), "previous" (no fit
+    converged: the asset's previous refit is reused) or "failed" (nothing to reuse).
+    Only the window's own likelihood is used, never test-period losses.
+    """
+    model = arch_model(r, mean="Constant", dist="normal", **spec)
+    first = model.fit(disp="off", show_warning=False)
+    if first.convergence_flag == 0:
+        return first.params.to_numpy(), "default"
+    best = None
+    for start in starting_values(r, spec):
+        fit = model.fit(starting_values=start, disp="off", show_warning=False)
+        if fit.convergence_flag == 0 and (best is None or fit.loglikelihood > best.loglikelihood):
+            best = fit
+    if best is not None:
+        return best.params.to_numpy(), "restart"
+    if previous is not None:
+        return previous, "previous"
+    return first.params.to_numpy(), "failed"
+
+
+SQRT_2_OVER_PI = float(np.sqrt(2 / np.pi))  # E|z| for a standard normal
+LNSIGMA_MAX = float(np.log(np.finfo(np.float64).max)) - 0.1  # as in arch
+
+
+def variance_bounds(resid: NDArray[np.float64], n_train: int) -> NDArray[np.float64]:
+    """arch's loose variance bounds for t = 0, ..., n, computed without lookahead.
+
+    Lower bound: EWMA(0.94) variance / 1e6, at least var / 1e8; upper bound: EWMA x
+    1e6, between 1 + max e^2 and 1e7 (1 + max e^2). The EWMA at t uses residuals up
+    to t - 1. arch takes var and max e^2 over all the data it is given; here they come
+    from the first `n_train` residuals (the training window), so on the training
+    window the bounds equal arch's, and later bounds use no future data.
+    """
+    tau = min(75, n_train)
+    weights = 0.94 ** np.arange(tau)
+    ewma = np.empty(len(resid) + 1)
+    ewma[0] = (weights / weights.sum()) @ resid[:tau] ** 2
+    for t in range(1, len(resid) + 1):
+        ewma[t] = 0.06 * resid[t - 1] ** 2 + 0.94 * ewma[t - 1]
+    train = resid[:n_train]
+    largest = 1 + float(np.max(train**2))
+    lower = np.maximum(ewma / 1e6, float(np.var(train)) / 1e8)
+    upper = np.clip(ewma * 1e6, largest, 1e7 * largest)
+    return np.column_stack([lower, upper])
+
+
+def egarch_log_variance(
+    params: Sequence[float], r: NDArray[np.float64], start: float, n_train: int | None = None
+) -> NDArray[np.float64]:
+    """ln s2_t for t = 0, ..., n (one step past the data), arch's EGARCH(1,1,1):
+
+        ln s2_t = w + a (|z_{t-1}| - E|z|) + g z_{t-1} + b ln s2_{t-1},  z = e / s
+
+    with ln s2_{-1} = `start` and no shock term at t = 0. Element n is the one-step
+    forecast made at the last date. Written out because arch 9.0.0 forecasts EGARCH
+    wrongly when alpha < 0 (see docs/decisions.md).
+
+    As in arch, s2_t is kept inside `variance_bounds`. This matters when alpha < 0:
+    a large positive shock then lowers variance, which enlarges the next standardized
+    shock, and without the bounds variance can spiral to zero.
+    """
+    mu, omega, alpha, gamma, beta = params
+    resid = r - mu
+    n_train = len(r) if n_train is None else n_train
+    # like arch, bounds come from residuals around the (training) sample mean
+    bounds = variance_bounds(r - r[:n_train].mean(), n_train)
+    ln_s2 = np.empty(len(r) + 1)
+    for t in range(len(r) + 1):
+        value = omega + beta * (start if t == 0 else ln_s2[t - 1])
+        if t > 0:
+            z = resid[t - 1] / np.exp(0.5 * ln_s2[t - 1])
+            value += alpha * (abs(z) - SQRT_2_OVER_PI) + gamma * z
+        s2 = np.exp(min(value, LNSIGMA_MAX))
+        low, high = bounds[t]
+        if s2 < low:
+            s2 = low
+        elif s2 > high:
+            s2 = high + np.log(s2) - np.log(high)
+        ln_s2[t] = np.log(s2)
+    return ln_s2
+
+
+def egarch_mean_forecast(
+    params: Sequence[float], ln_s2_next: NDArray[np.float64], horizon: int
+) -> NDArray[np.float64]:
+    """Mean of the 1- to h-step variance forecasts, given each origin's one-step
+    log variance. Steps 2..h are simulated with the same draws for every origin."""
+    _, omega, alpha, gamma, beta = params
+    if horizon == 1:
+        return np.exp(ln_s2_next)
+    z = common_draws((SIMULATIONS, horizon - 1))
+    shock = alpha * (np.abs(z) - SQRT_2_OVER_PI) + gamma * z
+    ln_s2 = np.repeat(ln_s2_next[:, None], SIMULATIONS, axis=1)  # origins x paths
+    total = np.exp(ln_s2)
+    for k in range(horizon - 1):
+        ln_s2 = omega + shock[None, :, k] + beta * ln_s2
+        total = total + np.exp(ln_s2)
+    return (total / horizon).mean(axis=1)
+
+
 def garch_forecasts(
     returns: pd.Series,
     train_dates: pd.DatetimeIndex,
     origins: pd.DatetimeIndex,
     horizon: int,
     spec: dict,
+    params: NDArray[np.float64] | None = None,
 ) -> pd.Series:
-    """Fit on returns dated in `train_dates`; forecast from each date in `origins`.
+    """Forecast from each date in `origins` with parameters estimated on the returns
+    dated in `train_dates` (or the given `params`).
 
-    Returns the mean of the 1- to h-step variance forecasts, in daily (not percent)
-    units, indexed by origin.
+    The variance recursion is started from the backcast of the training window and
+    filtered forward with returns up to each origin only. Returns the mean of the 1-
+    to h-step variance forecasts, in daily (not percent) units, indexed by origin.
     """
     data = returns.loc[train_dates[0] : origins.max()].dropna()
-    model = arch_model(data, mean="Constant", dist="normal", **spec)
-    # arch estimates on data[:last_obs] (exclusive): the training dates only
     last_obs = int(data.index.searchsorted(train_dates[-1], side="right"))
-    fitted = model.fit(last_obs=last_obs, disp="off")
-    method = "simulation" if spec["vol"] == "EGARCH" and horizon > 1 else "analytic"
-    forecast = fitted.forecast(
-        horizon=horizon,
-        start=origins.min(),
-        method=method,
-        simulations=SIMULATIONS,
-        rng=common_draws,
-    )
-    mean_variance = forecast.variance.loc[origins].mean(axis=1)
+    if params is None:
+        params, _ = estimate(data.iloc[:last_obs], spec)
+    train = data.iloc[:last_obs].to_numpy()
+    start = backcast(train - train.mean())
+    if spec["vol"] == "EGARCH":
+        ln_s2 = egarch_log_variance(params, data.to_numpy(), float(np.log(start)), last_obs)
+        next_step = pd.Series(ln_s2[1:], index=data.index)  # made at each date
+        values = egarch_mean_forecast(params, next_step.loc[origins].to_numpy(), horizon)
+        mean_variance = pd.Series(values, index=origins)
+    else:
+        model = arch_model(data, mean="Constant", dist="normal", **spec)
+        fixed = model.fix(params, last_obs=last_obs)
+        forecast = fixed.forecast(horizon=horizon, start=origins.min())
+        mean_variance = forecast.variance.loc[origins].mean(axis=1)
     return mean_variance / SCALE**2
 
 
 def make_garch_fitter(returns: pd.DataFrame, spec: dict) -> Fitter:
     """Wrap a GARCH specification in the walk-forward's fitter interface.
 
-    `returns` holds the whole history; the fitter only estimates on the training
-    window's dates, and each forecast at origin t filters returns up to t only.
+    Parameters are estimated per asset on the training window's dates when the
+    fitter is called; each forecast at origin t filters returns up to t only. The
+    fitter keeps each asset's last parameters (the decision 23 fallback) and logs
+    how every refit was obtained in `fitter.log`.
     """
+    previous: dict[str, NDArray[np.float64]] = {}
+    log: list[tuple[pd.Timestamp, str, str]] = []
 
     def fitter(train: pd.DataFrame, horizon: int) -> Predictor:
         train_dates = train.index.get_level_values("date").unique().sort_values()
+        params = {}
+        for ticker in train.index.get_level_values("ticker").unique():
+            r = returns[ticker].loc[train_dates[0] : train_dates[-1]].dropna()
+            params[ticker], status = estimate(r, spec, previous.get(ticker))
+            previous[ticker] = params[ticker]
+            log.append((train_dates[-1], ticker, status))
 
         def predict(rows: pd.DataFrame) -> FloatArray:
             out = pd.Series(index=rows.index, dtype=float)
             for ticker, group in rows.groupby(level="ticker"):
-                origins = group.index.get_level_values("date")
+                origins = pd.DatetimeIndex(group.index.get_level_values("date"))
                 values = garch_forecasts(
-                    returns[ticker], train_dates, pd.DatetimeIndex(origins), horizon, spec
+                    returns[ticker], train_dates, origins, horizon, spec, params[ticker]
                 )
                 out.loc[group.index] = values.reindex(origins).to_numpy()
             return out.to_numpy()
 
         return predict
 
+    fitter.log = log  # type: ignore[attr-defined]
     return fitter
 
 

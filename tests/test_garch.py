@@ -103,3 +103,76 @@ def test_sign_bias_detects_asymmetry() -> None:
     for t in range(1, 5000):
         out[t] = z[t] * np.sqrt(0.5 + 1.5 * (out[t - 1] < 0) * out[t - 1] ** 2)
     assert g.sign_bias_test(out)["sign_bias_p"] < 1e-6
+
+
+@pytest.mark.parametrize("alpha", [0.12, -0.07])
+def test_egarch_recursion_matches_arch_fitted_variance(returns, alpha) -> None:
+    """Including alpha < 0, where arch 9.0.0's own EGARCH forecast is wrong."""
+    params = np.array([0.04, -0.01, alpha, -0.15, 0.97])
+    model = arch_model(returns, mean="Constant", vol="EGARCH", p=1, o=1, q=1)
+    fitted_s2 = model.fix(params).conditional_volatility.to_numpy() ** 2
+    r = returns.to_numpy()
+    mine = np.exp(g.egarch_log_variance(params, r, np.log(g.backcast(r - r.mean()))))
+    np.testing.assert_allclose(mine[:-1], fitted_s2, rtol=1e-9)
+
+
+@pytest.mark.parametrize("alpha", [0.12, -0.07])
+def test_egarch_one_step_forecast_is_next_fitted_variance(returns, alpha) -> None:
+    params = np.array([0.04, -0.01, alpha, -0.15, 0.97])
+    train, origins = returns.index[:1000], returns.index[1000:1020]
+    got = g.garch_forecasts(returns, train, origins, 1, g.GARCH_SPECS["EGARCH"], params)
+    r = returns.iloc[:1021].to_numpy()
+    start = np.log(g.backcast(r[:1000] - r[:1000].mean()))
+    path = np.exp(g.egarch_log_variance(params, r, start, 1000))
+    np.testing.assert_allclose(got.to_numpy() * g.SCALE**2, path[1001:1021], rtol=1e-12)
+    assert np.isfinite(got).all() and (got > 0).all()
+
+
+def test_egarch_multi_step_mean_is_between_next_step_and_long_run(returns) -> None:
+    params = np.array([0.04, -0.01, 0.12, -0.15, 0.97])
+    one = g.egarch_mean_forecast(params, np.array([np.log(0.3), np.log(3.0)]), 1)
+    five = g.egarch_mean_forecast(params, np.array([np.log(0.3), np.log(3.0)]), 5)
+    assert one[0] < five[0] and five[1] < one[1]  # mean-reverts from both sides
+
+
+class _Fit:
+    def __init__(self, flag, ll, params):
+        self.convergence_flag, self.loglikelihood = flag, ll
+        self.params = pd.Series(params, dtype=float)
+
+
+class _Model:
+    """Stub arch model: the default fit fails, restarts return scripted results."""
+
+    def __init__(self, restarts):
+        self.restarts = iter(restarts)
+
+    def fit(self, starting_values=None, **_):
+        if starting_values is None:
+            return _Fit(4, -1e9, [9.0] * 4)
+        return next(self.restarts)
+
+
+def test_failed_fit_takes_best_converged_restart(monkeypatch, returns) -> None:
+    restarts = [_Fit(0, -100.0, [1.0] * 4), _Fit(0, -90.0, [2.0] * 4), _Fit(9, -10.0, [3.0] * 4)]
+    monkeypatch.setattr(g, "arch_model", lambda *a, **k: _Model(restarts))
+    params, status = g.estimate(returns, g.GARCH_SPECS["GARCH(1,1)"], np.zeros(4))
+    assert status == "restart"
+    np.testing.assert_array_equal(params, [2.0] * 4)  # highest converged likelihood
+
+
+def test_failed_fit_with_no_converged_restart_reuses_previous(monkeypatch, returns) -> None:
+    restarts = [_Fit(4, -1.0, [1.0] * 4)] * 3
+    monkeypatch.setattr(g, "arch_model", lambda *a, **k: _Model(restarts))
+    params, status = g.estimate(returns, g.GARCH_SPECS["GARCH(1,1)"], np.full(4, 7.0))
+    assert status == "previous"
+    np.testing.assert_array_equal(params, np.full(4, 7.0))
+
+
+def test_variance_bounds_equal_arch_on_the_training_window(returns) -> None:
+    from arch.univariate import EGARCH
+
+    resid = returns.to_numpy() - returns.mean()
+    np.testing.assert_allclose(
+        g.variance_bounds(resid, len(resid))[:-1], EGARCH().variance_bounds(resid), rtol=1e-12
+    )
