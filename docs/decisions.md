@@ -35,6 +35,9 @@ results had been seen, so they are in-sample.
 | 20 | GARCH implementation | `arch` library in the walk-forward; one hand-written GARCH(1,1) log-likelihood, with a unit test checking its estimates agree with `arch` | Reliable, fast pipeline, plus a likelihood derivable and explainable in an interview. |
 | 21 | GARCH window and refits | Same 1,000-day rolling window and 21-day refits, each ETF fitted separately on close-to-close returns | Exact like-for-like comparison on identical evaluation days. |
 | 22 | Realized GARCH | Not built; mentioned as a limitation and future extension (Hansen, Huang and Shek, 2012) | It bridges return-based GARCH and realized-measure models, but its joint measurement-equation likelihood adds scope and optimization risk out of proportion to Phase B. |
+| 23 | GARCH optimizer failures (*after results*: 2 of 1,075 EGARCH refits failed, flag 4) | For every GARCH model: if the default fit does not converge, refit from a fixed list of starting values and keep the converged fit with the highest likelihood; if none converges, reuse that asset's previous refit parameters. Uses each window's own likelihood only, never test losses | A numerical optimization fix, not a modelling tweak. Decided after seeing the failures, so flagged. |
+
+**Library bug found 21 Dec 2026 (not a decision):** `arch` 9.0.0 forecasts EGARCH wrongly whenever the fitted alpha is negative (allowed in EGARCH): the one-step forecast exceeded the model's own fitted variance by a factor of 5,000 to 48,000 (XLK, window to 27 Jul 2017: fitted volatility 9.9%, forecast 683%). 12 of 1,075 EGARCH refits had alpha < 0. GARCH and GJR forecasts match their fitted variance exactly. EGARCH forecasts are therefore computed with our own recursion from `arch`'s estimated parameters, tested against `arch`'s fitted variance.
 
 ### Decision 13 in practice: uncapped (primary) against capped (robustness)
 
