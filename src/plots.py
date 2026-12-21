@@ -270,3 +270,95 @@ def plot_forecasts(
         ax.xaxis.set_major_locator(locator)
         ax.xaxis.set_major_formatter(mdates.ConciseDateFormatter(locator))
     return figure
+
+
+# ------------------------------------------------------------- version 2 figures
+
+HOLD = "#9a9a9a"  # buy-and-hold, and anything realized after the fact
+ORANGE = "#f47230"
+
+
+def _monthly(series: pd.Series) -> pd.Series:
+    return series.groupby(series.index.to_period("M")).mean().to_timestamp()
+
+
+def plot_vrp(premium: pd.DataFrame, model: str = "HAR-RV") -> Figure:
+    """VIX against the volatility that followed, and the premium ex post and ex ante.
+
+    Monthly averages of daily values, in annualized volatility points.
+    """
+    data = premium.dropna(subset=["realized"])
+    implied = 100 * np.sqrt(data["implied"])
+    realized = 100 * np.sqrt(data["realized"])
+    expected = 100 * np.sqrt(data[f"expected_{model}"])
+    figure = _figure(11, 6.4, "Options price more volatility than usually follows")
+    top, bottom = figure.subplots(2, 1, sharex=True, height_ratios=(1.25, 1))
+    top.plot(_monthly(realized), color=HOLD, linewidth=1.4, label="Realized over the next 21 days")
+    top.plot(_monthly(implied), color=BLUE, linewidth=1.8, label="VIX")
+    _style(top, "SPY: implied (VIX) and subsequently realized volatility, monthly averages",
+           ylabel="Annualized volatility (%)")
+    top.legend(frameon=False, fontsize=9, labelcolor=MUTED, loc="upper right")
+    bottom.axhline(0, color=AXIS, linewidth=1)
+    bottom.plot(_monthly(implied - realized), color=HOLD, linewidth=1.4,
+                label="Ex post: VIX minus realized")
+    bottom.plot(_monthly(implied - expected), color=ORANGE, linewidth=1.8,
+                label=f"Ex ante: VIX minus {model} forecast")
+    _style(bottom, "Variance risk premium in volatility points", ylabel="Vol points")
+    bottom.legend(frameon=False, fontsize=9, labelcolor=MUTED, loc="lower left")
+    bottom.xaxis.set_major_locator(mdates.YearLocator(2))
+    bottom.xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
+    return figure
+
+
+def plot_straddles(trades: pd.DataFrame) -> Figure:
+    """Hedged short-straddle P&L against the Ito term, and its cumulative sum."""
+    pnl, ito = 100 * trades["pnl"], 100 * trades["ito"]
+    figure = _figure(11, 4.6, "Selling volatility: the Ito term explains the hedged P&L")
+    left, right = figure.subplots(1, 2, width_ratios=(1, 1.5))
+    edge = float(max(abs(pnl).max(), abs(ito).max())) * 1.05
+    left.plot([-edge, edge], [-edge, edge], color=AXIS, linewidth=1)
+    left.scatter(ito, pnl, s=16, color=BLUE, alpha=0.7, edgecolors="white", linewidths=0.4)
+    corr = trades["pnl"].corr(trades["ito"])
+    left.text(0.03, 0.97, f"correlation {corr:.3f}\n{len(trades)} monthly trades",
+              transform=left.transAxes, va="top", fontsize=9, color=MUTED)
+    _style(left, "Per trade, % of spot", r"Ito term $\frac{1}{2}\sum\Gamma S^2(\sigma_i^2\,dt - r^2)$ (%)",
+           "Hedged P&L (%)")
+    cumulative = pnl.cumsum()
+    right.plot(cumulative.index, cumulative, color=BLUE, linewidth=1.8)
+    worst_per_year = pnl.groupby(pnl.index.year).idxmin()
+    for date in pnl.loc[worst_per_year].nsmallest(3).index:
+        right.annotate(f"{date:%b %Y}", (date, cumulative.loc[date]), xytext=(0, -16),
+                       textcoords="offset points", ha="center", fontsize=8.5, color=MUTED)
+    _style(right, "Cumulative P&L of one straddle a month, before costs",
+           ylabel="Sum of % of spot")
+    right.xaxis.set_major_locator(mdates.YearLocator(4))
+    right.xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
+    return figure
+
+
+def plot_vol_target(
+    strategies: pd.DataFrame, weekly: pd.DataFrame, models: Sequence[str] = ("HAR-RV",)
+) -> Figure:
+    """Drawdowns of volatility-targeted SPY against buy-and-hold, and the weights."""
+    colors = {"HAR-RV": BLUE, "GJR-GARCH": ORANGE}
+    figure = _figure(11, 6.0, "Volatility targeting cut drawdowns, not risk-adjusted returns")
+    top, bottom = figure.subplots(2, 1, sharex=True, height_ratios=(1.3, 1))
+
+    def drawdown(excess: pd.Series) -> pd.Series:
+        wealth = (1 + excess + weekly["rf"]).cumprod()
+        return 100 * (wealth / wealth.cummax() - 1)
+
+    top.plot(drawdown(weekly["spy"] - weekly["rf"]), color=HOLD, linewidth=1.4,
+             label="Buy and hold SPY")
+    for model in models:
+        top.plot(drawdown(strategies[model]["excess"]), color=colors[model], linewidth=1.6,
+                 label=f"15% target, {model}")
+    _style(top, "Drawdown from the previous peak, weekly, after 2 bp costs", ylabel="%")
+    top.legend(frameon=False, fontsize=9, labelcolor=MUTED, loc="lower left")
+    for model in models:
+        bottom.plot(strategies[model]["weight"], color=colors[model], linewidth=1.1)
+    bottom.axhline(1, color=AXIS, linewidth=1)
+    _style(bottom, "Weight in SPY (cap 1.5)", ylabel="Weight")
+    bottom.xaxis.set_major_locator(mdates.YearLocator(2))
+    bottom.xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
+    return figure
