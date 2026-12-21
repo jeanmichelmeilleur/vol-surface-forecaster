@@ -27,6 +27,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 import numpy as np
+import pandas as pd
 from numpy.typing import ArrayLike, NDArray
 from scipy.stats import norm
 
@@ -103,3 +104,54 @@ def strike_density(params: SVIParams, forward: float, k: ArrayLike) -> tuple[Flo
     k_ = np.asarray(k, dtype=float)
     strikes = forward * np.exp(k_)
     return strikes, risk_neutral_density(params, k_) / strikes
+
+
+# ------------------------------------------------------------ variance risk premium
+
+TRADING_DAYS = 252
+
+
+def forward_realized_variance(close: pd.Series, horizon: int = 21) -> pd.Series:
+    """Annualized realized variance over the next `horizon` trading days (decision 25):
+
+        RV_t = (252 / h) sum_{i=1..h} ln(S_{t+i} / S_{t+i-1})^2
+
+    indexed by t, NaN where the window is not yet complete. This is how a variance
+    swap settles (zero-mean convention).
+    """
+    squared = np.log(close).diff() ** 2
+    total = squared.rolling(horizon).sum().shift(-horizon)
+    return TRADING_DAYS / horizon * total
+
+
+def newey_west_mean(x: pd.Series, lags: int) -> dict[str, float]:
+    """Sample mean with a Newey-West (Bartlett) standard error, for overlapping data."""
+    values = x.dropna().to_numpy(dtype=float)
+    n, mean = len(values), float(values.mean())
+    e = values - mean
+    long_run = e @ e / n
+    for lag in range(1, lags + 1):
+        long_run += 2 * (1 - lag / (lags + 1)) * (e[lag:] @ e[:-lag]) / n
+    se = float(np.sqrt(long_run / n))
+    return {"mean": mean, "se": se, "t": mean / se, "n": n}
+
+
+def variance_risk_premium(
+    vix: pd.Series, close: pd.Series, forecasts: pd.DataFrame | None = None, horizon: int = 21
+) -> pd.DataFrame:
+    """Ex-post and ex-ante VRP in annualized variance units (decisions 25-26).
+
+    `vix` is in percent; `forecasts` holds daily-variance forecasts of the mean over
+    the next `horizon` days (one column per model), indexed by date. Columns: implied
+    (VIX^2), realized, vrp_ex_post, and expected_<model>, vrp_ex_ante_<model>.
+    """
+    implied = (vix / 100) ** 2
+    out = pd.DataFrame({"implied": implied, "realized": forward_realized_variance(close, horizon)})
+    out = out.dropna(subset=["implied"])
+    out["vrp_ex_post"] = out["implied"] - out["realized"]
+    if forecasts is not None:
+        for model in forecasts.columns:
+            expected = TRADING_DAYS * forecasts[model].reindex(out.index)
+            out[f"expected_{model}"] = expected
+            out[f"vrp_ex_ante_{model}"] = out["implied"] - expected
+    return out

@@ -46,3 +46,24 @@ def test_strike_density_integrates_to_one_and_prices_the_forward() -> None:
     trap = lambda y: float(np.sum(0.5 * (y[1:] + y[:-1]) * np.diff(strikes)))
     assert trap(q) == pytest.approx(1.0, abs=1e-6)
     assert trap(q * strikes) == pytest.approx(500.0, rel=1e-6)
+
+
+def test_forward_realized_variance_uses_the_next_h_returns_only() -> None:
+    import pandas as pd
+
+    close = pd.Series(np.exp(np.cumsum([0.0, 0.01, -0.02, 0.03, 0.0, 0.01])))
+    rv = v.forward_realized_variance(close, horizon=2)
+    assert rv.iloc[0] == pytest.approx(252 / 2 * (0.01**2 + 0.02**2))
+    assert rv.iloc[1] == pytest.approx(252 / 2 * (0.02**2 + 0.03**2))
+    assert rv.iloc[-2:].isna().all()
+
+
+def test_newey_west_reduces_to_iid_without_lags_and_widens_for_overlap() -> None:
+    import pandas as pd
+
+    rng = np.random.default_rng(0)
+    x = pd.Series(rng.standard_normal(5000))
+    iid = v.newey_west_mean(x, 0)
+    assert iid["se"] == pytest.approx(x.std(ddof=0) / np.sqrt(5000))
+    overlapping = x.rolling(21).sum().dropna()
+    assert v.newey_west_mean(overlapping, 21)["se"] > 3 * v.newey_west_mean(overlapping, 0)["se"]
