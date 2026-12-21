@@ -118,3 +118,25 @@ Delta-hedged short straddles (263 non-overlapping 21-day trades, Jan 2005 to Nov
 - Mean P&L 0.80% of spot per trade (t = 9.5), hit rate 82%, premium collected 4.4% of spot on average; annualized Sharpe 2.0 before costs.
 - Losses concentrate in crises: entries 4 Sep 2008 (-7.1%), 11 Mar 2020 (-6.1%), 3 Oct 2008 (-5.4%), 8 Jan 2018 (-4.6%, Volmageddon), 4 Aug 2011 (-3.3%); maximum drawdown of cumulative per-$1 P&L 15.4%.
 - Caveats: pricing at the VIX overstates what an at-the-money seller collects (on 17 Dec 2026 the SVI surface put 30-day ATM vol 2.6 points below the model-free level); no bid-ask, margin or hedging costs; returns are negatively skewed (frequent small gains, rare large losses), a risk the Sharpe ratio understates.
+
+### Step 7 (ex ante) result: VIX^2 minus walk-forward 21-day forecasts (decision 28; HAR-RV headline)
+
+21-day walk-forward, all models, uncapped (capped in brackets): QLIKE EWMA 0.370, HAR-RV 0.325 (0.327), Ridge 0.309 (0.316), gradient boosting 0.441 (worse than EWMA at this horizon), GARCH 0.326, GJR 0.323, EGARCH 0.354. GARCH refits: all default except one EGARCH restart.
+
+Ex-ante VRP on SPY, 24 Feb 2009 to 16 Nov 2026 (4,461 days; starts later than ex post because the walk-forward needs a 1,000-day window):
+
+| Measure | Mean (variance) | Newey-West t | Positive days | Corr. with ex post |
+|---|---|---|---|---|
+| Ex post (same sample) | 0.0105 | 3.5 | 85% | 1 |
+| **HAR-RV (headline)** | **0.0074** | **7.0** | 76% | 0.10 |
+| Ridge | 0.0094 | 8.0 | 83% | 0.15 |
+| GJR-GARCH | 0.0095 | 8.6 | 82% | 0.15 |
+| GARCH(1,1) | 0.0089 | 10.3 | 78% | 0.15 |
+| EGARCH | 0.0121 | 7.3 | 77% | 0.20 |
+| EWMA | 0.0089 | 5.5 | 86% | -0.11 |
+| Gradient boosting | 0.0093 | 4.4 | 81% | 0.06 |
+
+- The ex-ante premium is far more precisely estimated than the ex-post one (t 7.0 against 3.5 on the same days): subtracting a forecast instead of the realized outcome removes the unforecastable variance surprise, which is what makes the ex-post measure noisy.
+- Every model gives a positive, significant premium; the level ranges 0.0074-0.0121 depending on the model, so the premium's size is model-dependent but its sign is not.
+- HAR's ex-ante VRP is negative on 24% of days, mostly 2023 (year mean -0.0045), when the VIX sat below forecast realized variance. Its forecasts are of the range-based proxy, which runs 2-5% above squared returns, so they understate the ex-ante premium slightly.
+- Ex-ante and ex-post VRP are nearly uncorrelated (0.10): the realized surprise dominates month to month.
