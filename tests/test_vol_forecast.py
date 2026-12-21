@@ -253,3 +253,35 @@ def test_price_cache_is_reused(
     pd.testing.assert_frame_equal(first, second, check_freq=False)
     dl.load_price_history(TICKERS, raw_dir=tmp_path, refresh=True)
     assert len(calls) == 2
+
+
+def test_hgb_grid_is_the_frozen_one() -> None:
+    assert len(vf.HGB_GRID) == 8
+    assert vf.HGB_FIXED in vf.HGB_GRID
+    assert {g["learning_rate"] for g in vf.HGB_GRID} == {0.05, 0.1}
+    assert {g["max_leaf_nodes"] for g in vf.HGB_GRID} == {8, 31}
+    assert {g["min_samples_leaf"] for g in vf.HGB_GRID} == {100, 20}
+
+
+def test_time_split_is_ordered_and_purged(prices: pd.DataFrame) -> None:
+    panel = vf.build_panel(prices, horizon=5)
+    inner, holdout = vf._time_split(panel, 5)
+    inner_dates = inner.index.get_level_values("date").unique()
+    holdout_dates = holdout.index.get_level_values("date").unique()
+    all_dates = panel.index.get_level_values("date").unique().sort_values()
+    gap = all_dates.get_loc(holdout_dates.min()) - all_dates.get_loc(inner_dates.max())
+    assert gap > 5  # the last fitting target ends before validation starts
+    assert len(holdout_dates) == pytest.approx(0.2 * len(all_dates), abs=2)
+
+
+def test_tuned_hgb_picks_from_grid_and_ignores_test_rows(prices: pd.DataFrame) -> None:
+    panel = vf.build_panel(prices, horizon=1)
+    train, test = panel.iloc[: 3 * 300], panel.iloc[3 * 300 :]
+    predict = vf.fit_hgb_tuned(train, 1)
+    assert predict.settings in vf.HGB_GRID
+    before = predict(test)
+    shuffled = panel.copy()
+    shuffled.loc[test.index, "target"] = 1.0  # the future cannot influence the fit
+    again = vf.fit_hgb_tuned(shuffled.iloc[: 3 * 300], 1)(test)
+    np.testing.assert_allclose(before, again)
+    assert (before > 0).all()

@@ -161,11 +161,7 @@ def fit_ridge(
     pipeline, so it only ever sees rows used for fitting.
     """
     tickers = sorted(train.index.get_level_values("ticker").unique())
-    dates = train.index.get_level_values("date")
-    unique = dates.unique().sort_values()
-    split = int(0.8 * len(unique))
-    inner = train[dates <= unique[split - horizon]]
-    holdout = train[dates > unique[split]]
+    inner, holdout = _time_split(train, horizon)
 
     def fit(rows: pd.DataFrame, alpha: float) -> Predictor:
         model = make_pipeline(StandardScaler(), Ridge(alpha=alpha))
@@ -179,6 +175,43 @@ def fit_ridge(
     return fit(train, alphas[int(np.argmin(scores))])
 
 
+HGB_FIXED = {"learning_rate": 0.05, "max_leaf_nodes": 8, "min_samples_leaf": 100}
+# Decision 17, frozen before running: the sensitivity grid for gradient boosting.
+HGB_GRID = [
+    {"learning_rate": lr, "max_leaf_nodes": leaves, "min_samples_leaf": leaf}
+    for lr in (0.05, 0.1)
+    for leaves in (8, 31)
+    for leaf in (100, 20)
+]
+
+
+def _time_split(train: pd.DataFrame, horizon: int) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Fit on the first four fifths of the window, validate on the last fifth.
+
+    Targets of the fitting rows end h days later, so the last h rows before the split
+    are purged, exactly as in the walk-forward itself.
+    """
+    dates = train.index.get_level_values("date")
+    unique = dates.unique().sort_values()
+    split = int(0.8 * len(unique))
+    return train[dates <= unique[split - horizon]], train[dates > unique[split]]
+
+
+def _fit_hgb_with(train: pd.DataFrame, settings: dict) -> Predictor:
+    tickers = sorted(train.index.get_level_values("ticker").unique())
+    model = HistGradientBoostingRegressor(
+        loss="gamma",
+        max_iter=150,
+        l2_regularization=1.0,
+        early_stopping=False,
+        random_state=0,
+        **settings,
+    )
+    scale = float(train["target"].mean())  # daily variances are ~1e-4
+    model.fit(_design(train, tickers), train["target"] / scale)
+    return lambda rows: scale * model.predict(_design(rows, tickers))
+
+
 def fit_hgb(train: pd.DataFrame, horizon: int) -> Predictor:
     """Pooled gradient boosting with gamma loss, whose deviance is 2 x QLIKE.
 
@@ -186,20 +219,24 @@ def fit_hgb(train: pd.DataFrame, horizon: int) -> Predictor:
     needed. Settings are fixed in advance and deliberately conservative. Early stopping
     is off because scikit-learn would pick its validation rows at random across time.
     """
-    tickers = sorted(train.index.get_level_values("ticker").unique())
-    model = HistGradientBoostingRegressor(
-        loss="gamma",
-        learning_rate=0.05,
-        max_iter=150,
-        max_leaf_nodes=8,
-        min_samples_leaf=100,
-        l2_regularization=1.0,
-        early_stopping=False,
-        random_state=0,
-    )
-    scale = float(train["target"].mean())  # daily variances are ~1e-4
-    model.fit(_design(train, tickers), train["target"] / scale)
-    return lambda rows: scale * model.predict(_design(rows, tickers))
+    return _fit_hgb_with(train, HGB_FIXED)
+
+
+def fit_hgb_tuned(
+    train: pd.DataFrame, horizon: int, grid: Sequence[dict] = HGB_GRID
+) -> Predictor:
+    """Sensitivity check only (decision 17): gradient boosting with its settings chosen
+    from `grid` by QLIKE on a time-ordered validation block, as Ridge chooses alpha.
+
+    The chosen settings are stored on the returned function as `.settings`.
+    """
+    inner, holdout = _time_split(train, horizon)
+    target = holdout["target"].to_numpy()
+    scores = [qlike(target, _fit_hgb_with(inner, s)(holdout)).mean() for s in grid]
+    best = dict(grid[int(np.argmin(scores))])
+    predict = _fit_hgb_with(train, best)
+    predict.settings = best  # type: ignore[attr-defined]
+    return predict
 
 
 FITTERS: dict[str, Fitter] = {
