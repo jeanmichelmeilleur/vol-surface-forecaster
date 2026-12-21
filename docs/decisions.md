@@ -106,3 +106,15 @@ Uncapped (primary). Holm adjustment now over 21 model pairs.
 - Every slice's density has mass 1 and E[S_T/F] = 1 to 4 decimals (martingale check).
 
 Proxy check for Step 7 (descriptive): over 2005-2026 the range-based RV proxy averages 1.025 times squared SPY close-to-close returns (21-day sums: median ratio 1.05, correlation 0.985), so forecasts of the proxy are forecasts of variance-swap variance up to a 2-5% level difference.
+
+### Step 7 (ex post) and Step 5 results (run 21 Dec 2026, decisions 25, 27, 29, 30)
+
+Ex-post VRP, VIX^2 minus SPY realized variance over the next 21 trading days, daily 3 Jan 2005 to 16 Nov 2026 (5,503 days):
+- Mean VIX^2 0.0437 (20.9% vol), mean realized 0.0359 (18.9%); **mean VRP 0.0079, Newey-West t = 2.36**; positive on 84% of days; VIX minus realized volatility averages 3.5 points.
+- Negative years: 2008 (-0.040), 2020 (-0.013), 2018 (-0.0005). Worst days: late February to early March 2020 (about -0.7), when realized variance over the next month far exceeded the VIX.
+
+Delta-hedged short straddles (263 non-overlapping 21-day trades, Jan 2005 to Nov 2026):
+- **Ito check: P&L and the Gamma-weighted variance spread have correlation 0.985**, slope 0.91, intercept 0.001; the gap is discrete daily hedging and higher-order terms.
+- Mean P&L 0.80% of spot per trade (t = 9.5), hit rate 82%, premium collected 4.4% of spot on average; annualized Sharpe 2.0 before costs.
+- Losses concentrate in crises: entries 4 Sep 2008 (-7.1%), 11 Mar 2020 (-6.1%), 3 Oct 2008 (-5.4%), 8 Jan 2018 (-4.6%, Volmageddon), 4 Aug 2011 (-3.3%); maximum drawdown of cumulative per-$1 P&L 15.4%.
+- Caveats: pricing at the VIX overstates what an at-the-money seller collects (on 17 Dec 2026 the SVI surface put 30-day ATM vol 2.6 points below the model-free level); no bid-ask, margin or hedging costs; positively skewed returns are not captured by the Sharpe ratio.
