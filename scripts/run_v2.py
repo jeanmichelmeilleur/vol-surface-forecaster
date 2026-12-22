@@ -84,7 +84,8 @@ def main() -> None:
 
     prices = dl.load_price_history(TICKERS)
     spy = prices["Close"]["SPY"]
-    vix = dl.load_price_history(["^VIX"])["Close"]["^VIX"].reindex(spy.index)
+    vix_all = dl.load_price_history(["^VIX"])["Close"]["^VIX"]
+    vix = vix_all.reindex(spy.index)
     rate = rate_history(spy.index)
 
     # Phases A and B: forecasts at 1 and 5 days, uncapped and capped
@@ -112,7 +113,7 @@ def main() -> None:
     print(f"\n=== Step 6, {day:%d %b %Y}: 30-day model-free vol {100 * np.sqrt(model_free):.2f}% "
           f"(expiries {365 * near:.1f} and {365 * nxt:.1f} days), "
           f"ATM {100 * np.sqrt(vrp.interpolate_variance(atm)[0]):.2f}%, "
-          f"VIX close {vix.loc[day]:.2f}")
+          f"VIX close {vix_all.loc[day]:.2f}")
 
     # Phase C, Step 7: ex-post and ex-ante variance risk premium on SPY
     spy_forecasts = forecasts[21, False].xs("SPY", level="ticker").drop(columns="realized")
